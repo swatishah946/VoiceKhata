@@ -2,6 +2,7 @@ import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
+import rateLimit from 'express-rate-limit';
 import { config } from './config';
 import pool from './db';
 import apiRoutes from './routes/api.routes';
@@ -39,6 +40,18 @@ export function createApp(deps: { enqueue: (job: IncomingMessageJob) => Promise<
   });
 
   app.use('/webhook/whatsapp', createWhatsAppRouter(deps.enqueue));
+
+  // General limit for the dashboard API (login has its own, stricter limit)
+  app.use(
+    '/api',
+    rateLimit({
+      windowMs: 15 * 60 * 1000,
+      limit: 600,
+      standardHeaders: 'draft-8',
+      legacyHeaders: false,
+      message: { error: 'Too many requests. Please wait a few minutes.' },
+    })
+  );
   app.use('/api', apiRoutes);
 
   // Short-lived PDF links for Twilio (see services/file-store.ts)

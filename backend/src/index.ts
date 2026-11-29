@@ -1,11 +1,11 @@
 import { config } from './config';
 import { createApp } from './app';
 import pool from './db';
-import { createMessageQueue } from './queue';
+import { createMessageQueue, SWEEP_INTERVAL_MS } from './queue';
 import { fileStore } from './services/file-store';
 
 /**
- * Entry point: HTTP server + queue worker in one process (fits Render's free tier).
+ * Entry point: HTTP server + queue worker + sweeper in one process (fits Render's free tier).
  * config is imported first, so a missing secret stops startup with a clear error.
  */
 const messages = createMessageQueue();
@@ -15,6 +15,9 @@ const server = app.listen(config.PORT, () => {
 });
 const worker = messages.startWorker();
 const cleanupTimer = setInterval(() => fileStore.cleanup(), 10 * 60 * 1000);
+const sweepTimer = setInterval(() => {
+  messages.sweep().catch((err) => console.error('sweep failed:', err.message));
+}, SWEEP_INTERVAL_MS);
 
 // Graceful shutdown: Render sends SIGTERM on every deploy. Finish the current
 // job and close connections instead of being killed mid-transaction.
@@ -24,6 +27,7 @@ async function shutdown(signal: string) {
   shuttingDown = true;
   console.log(`${signal} received, shutting down…`);
   clearInterval(cleanupTimer);
+  clearInterval(sweepTimer);
   server.close();
   await worker.close().catch(() => undefined);
   await messages.close().catch(() => undefined);

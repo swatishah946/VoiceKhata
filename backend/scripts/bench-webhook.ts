@@ -90,7 +90,7 @@ async function main() {
       2
     )
   );
-  await pool.query(`DELETE FROM processed_messages WHERE message_sid LIKE $1`, [`SMbench${runId}%`]);
+  await pool.query(`DELETE FROM inbound_messages WHERE message_sid LIKE $1`, [`SMbench${runId}%`]);
   server.close();
   await pool.end();
 }

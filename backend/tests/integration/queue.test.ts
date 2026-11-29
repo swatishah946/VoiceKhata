@@ -2,10 +2,11 @@ import IORedis from 'ioredis';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it as baseIt, vi } from 'vitest';
 import { createMessageQueue } from '../../src/queue';
 import { defaultDeps, Deps, IncomingMessageJob } from '../../src/workers/handlers';
+import * as inbox from '../../src/services/inbox';
 import { AiError } from '../../src/services/ai.service';
 import { MediaError } from '../../src/services/media.service';
 import { MSG } from '../../src/workers/messages';
-import { ORG, OWNER, resetDb } from '../helpers/db';
+import { ORG, OWNER, pool, resetDb } from '../helpers/db';
 
 /**
  * The real BullMQ queue + worker against a real Redis, with fake WhatsApp/AI.
@@ -176,5 +177,51 @@ describe('message queue (real Redis)', () => {
     await done;
     expect(deps.downloadMedia).toHaveBeenCalledTimes(1); // not 5
     expect(sent).toEqual([MSG.failed]);
+  });
+});
+
+describe('durable inbox (real Redis + Postgres)', () => {
+  it('re-queues a message that was stored but whose job was lost, and handles it once', async () => {
+    const { deps, sent } = fakeDeps(async () => ({ intent: 'GET_PDF' }));
+    const { sweep, worker } = setup(deps);
+    const done = waitForJobs(worker, 1);
+    const j = job('price list');
+    await inbox.store(j); // stored, but never added to Redis (e.g. Redis was down)
+    await pool.query(`UPDATE inbound_messages SET updated_at = now() - interval '5 minutes'`);
+    expect(await sweep()).toEqual({ released: 0, requeued: 1 });
+    await done;
+    expect(await sweep()).toEqual({ released: 0, requeued: 0 }); // nothing left to recover
+    expect(deps.extractFromText).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([`[pdf] ${MSG.priceList}`]);
+    expect(await inbox.statusOf(j.messageSid)).toBe('done');
+  });
+
+  it('never processes a finished message again, even if its job is re-added', async () => {
+    const { deps } = fakeDeps(async () => ({ intent: 'GET_PDF' }));
+    const { enqueue, worker, queue } = setup(deps);
+    const done = waitForJobs(worker, 1);
+    const j = job('price list');
+    await enqueue(j);
+    await done;
+    // Simulate a re-add after BullMQ forgot the first job
+    await queue.add('incoming_message', j, { jobId: j.messageSid });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(deps.extractFromText).toHaveBeenCalledTimes(1);
+    expect(await inbox.statusOf(j.messageSid)).toBe('done');
+  });
+
+  it('hands back a message a crashed worker left in "processing"', async () => {
+    const { deps, sent } = fakeDeps(async () => ({ intent: 'GET_PDF' }));
+    const { sweep, worker } = setup(deps);
+    const done = waitForJobs(worker, 1);
+    const j = job('price list');
+    await inbox.store(j);
+    await pool.query(
+      `UPDATE inbound_messages SET status = 'processing', attempts = 1, updated_at = now() - interval '1 hour'`
+    );
+    expect(await sweep()).toEqual({ released: 1, requeued: 1 });
+    await done;
+    expect(sent).toEqual([`[pdf] ${MSG.priceList}`]);
+    expect(await inbox.statusOf(j.messageSid)).toBe('done');
   });
 });

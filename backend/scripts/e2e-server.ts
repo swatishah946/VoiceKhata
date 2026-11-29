@@ -40,7 +40,7 @@ async function main() {
   const PHONE = '+919876543210';
   await pool.query(`
     TRUNCATE audit_logs, transaction_line_items, party_balances, worker_ledger, stone_price_history,
-             transactions, stone_types, parties, workers, organization_members, processed_messages
+             transactions, stone_types, parties, workers, organization_members, inbound_messages
     RESTART IDENTITY CASCADE`);
   await pool.query(
     `INSERT INTO organizations (id, name, owner_phone) VALUES ($1, 'VoiceKhata Admin', '+10000000000') ON CONFLICT (id) DO NOTHING`,

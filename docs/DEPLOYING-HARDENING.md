@@ -34,7 +34,8 @@ npm run add-member -- +91YYYYYYYYYY "Munshi" staff     # optional
 | `DASHBOARD_PASSWORD_HASH` | output of `npm run hash-password -- "a long password"` (then remove `DASHBOARD_PASSWORD`) |
 | `PUBLIC_BASE_URL` | your Render URL, e.g. `https://voicekhata-yqsj.onrender.com` (no trailing slash). Must match the Twilio webhook URL's origin exactly, or every webhook gets 403. |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `DATABASE_URL`, `REDIS_URL` | same as today |
-| `GEMINI_FALLBACK_MODEL` | optional; default `gemini-2.5-flash` — check it's still offered in Google AI Studio |
+| `GEMINI_MODEL` | optional; default `gemini-3.5-flash-lite` (the model verified in this project) |
+| `GEMINI_FALLBACK_MODEL` | optional; default `gemini-3.6-flash` (the model verified in this project) |
 | `CORS_ORIGINS` | optional; defaults include `https://voice-khata.vercel.app` |
 | `NODE_ENV` | `production` |
 

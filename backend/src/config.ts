@@ -48,8 +48,8 @@ const schema = z.object({
 
   // AI
   GEMINI_API_KEY: z.string().optional(),
-  GEMINI_MODEL: z.string().default('gemini-3.5-flash'),
-  GEMINI_FALLBACK_MODEL: z.string().default('gemini-2.5-flash'),
+  GEMINI_MODEL: z.string().default('gemini-3.5-flash-lite'),
+  GEMINI_FALLBACK_MODEL: z.string().default('gemini-3.6-flash'),
   GROQ_API_KEY: z.string().optional(),
   AI_MIN_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.6),
   PRICE_VARIANCE_WARN_PCT: z.coerce.number().min(0).default(10),
@@ -69,8 +69,8 @@ const testDefaults: Record<string, string> = {
   PUBLIC_BASE_URL: 'https://voicekhata.test',
   GEMINI_API_KEY: 'test_gemini_key',
   GROQ_API_KEY: 'test_groq_key',
-  GEMINI_MODEL: 'gemini-3.5-flash',
-  GEMINI_FALLBACK_MODEL: 'gemini-2.5-flash',
+  GEMINI_MODEL: 'gemini-3.5-flash-lite',
+  GEMINI_FALLBACK_MODEL: 'gemini-3.6-flash',
 };
 
 /** Validates an environment. Exported so the fail-fast rules can be unit tested. */

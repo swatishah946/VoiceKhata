@@ -54,7 +54,7 @@ Unknown senders get a 200 (so Twilio doesn't retry) but nothing is processed.
 **Problem.** The README claimed idempotency, but the code only *computed* a hash and never checked it. If our webhook was slow, Twilio retried and a second transaction was created.
 
 **Fix — three layers**, each cheap:
-1. `processed_messages` table: `INSERT … ON CONFLICT (message_sid) DO NOTHING RETURNING`. If nothing is returned, we've seen this message → ignore. If enqueuing then fails, we delete the row and return 500 so Twilio's retry can succeed.
+1. `inbound_messages` table (migration 002): the webhook stores each message with `INSERT … ON CONFLICT (message_sid) DO NOTHING`. A row that already exists is a Twilio retry and is not processed again. The message is stored before it is queued, so losing a Redis job does not lose the message (see Round 3).
 2. BullMQ `jobId = MessageSid` → the queue drops duplicate jobs.
 3. `createPending` looks up the message id first, and a **unique index** on `transactions.whatsapp_message_id` is the final backstop (a `23505` unique-violation is caught and the existing entry is returned).
 
@@ -129,7 +129,7 @@ The README claimed the price list was used; it wasn't. Now `createPending` looks
 
 ---
 
-## Part 5 — Tests (round 1: 156; see Part 7 for the full 293)
+## Part 5 — Tests (round 1: 156; see Part 7 for the full 296)
 
 | File | What it proves |
 |---|---|
@@ -159,7 +159,7 @@ Example résumé bullets (fill the brackets with your own measurements):
 - Built a voice-first WhatsApp ledger (Node.js, BullMQ, PostgreSQL, Gemini, Whisper) used by a family stone-trading business; [N] entries recorded in [M] weeks.
 - Hardened webhook ingestion with Twilio signature verification, 3-layer idempotency and SSRF-safe media handling; [p95] ms acknowledgement at [X] req/s.
 - Designed an LLM-output validation layer (Zod + confidence gating + price-list checks) achieving [X]% intent accuracy on [N] real Hinglish messages.
-- Built a 4-layer test suite (293 tests: unit, integration on real Postgres/Redis, property-based, Playwright E2E) with [X]% coverage gates in CI; property-based testing found a concurrency bug in the undo path.
+- Built a 4-layer test suite (296 tests: unit, integration on real Postgres/Redis, property-based, Playwright E2E) with [X]% coverage gates in CI; property-based testing found a concurrency bug in the undo path.
 
 
 ---
@@ -168,11 +168,11 @@ Example résumé bullets (fill the brackets with your own measurements):
 
 ## Part 7 — Testing, layer by layer
 
-**Four layers, 293 tests.** Each layer catches a different kind of bug:
+**Four layers, 296 tests.** Each layer catches a different kind of bug:
 
 | Layer | Count | Catches |
 |---|---|---|
-| Backend unit + integration | 237 | logic and SQL bugs, security holes (real Postgres + real Redis) |
+| Backend unit + integration | 240 | logic and SQL bugs, security holes (real Postgres + real Redis) |
 | Property-based (inside the above) | 5,000+ random sequences checked locally | bugs nobody thought to write a test for |
 | Frontend component | 40 | UI logic: buttons, errors, formatting |
 | End-to-end (Playwright) | 16 | everything wired together, in a real browser, desktop + mobile |
@@ -250,3 +250,30 @@ CI fails if coverage drops below the thresholds. Current: backend ~97% lines, fr
 
 ### New API endpoints
 `POST /api/transactions/:id/confirm|cancel`, `GET /api/transactions?status=`, `GET /api/parties/:id`, `GET /api/workers/:id`, `…/khata.pdf`, `GET /api/summary/today`, `GET /api/export/transactions.csv?from=&to=`. Every id is validated (a malformed id is a clean 404, not a database error) and everything is scoped to the logged-in organisation (tested).
+
+---
+
+# Round 3 — durability and final hardening
+
+## Part 9 — Durable message pipeline
+
+**Problem.** The webhook recorded the MessageSid, put the job in Redis and returned 200 to Twilio. The message text, or the voice-note URL, existed only inside the Redis job. If Redis lost that job after the 200 was sent, the message was gone. Twilio would not retry, because it had received a success.
+
+**Fix.** Postgres is the source of truth, and Redis only schedules work.
+- `migrations/002_durable_inbox.sql` adds `inbound_messages` with one row per Twilio MessageSid and a status: `queued`, `processing`, `done` or `failed`.
+- `services/inbox.ts` owns those states.
+- The webhook stores the message first (`INSERT … ON CONFLICT DO NOTHING`), then queues it. A duplicate delivery finds its row and is dropped. If the database write fails, the webhook returns 500, so Twilio retries.
+- If the Redis add fails after the message is stored, the webhook still returns 200. The sweeper queues the message later.
+- The worker claims the row before it runs (`queued` or `processing` → `processing`). A row that is already `done` or `failed` is never processed again, even if its job is re-added.
+- `sweep()` runs every 60 seconds. It re-queues rows that have been `queued` for over a minute, and it hands back rows left in `processing` for over 15 minutes, which happens when a worker crashes.
+- When the last attempt fails, the row is marked `failed`, and the user gets the failure message.
+
+**Interview line:** "Redis is a scheduler, not a store. Every message is in Postgres before it is queued, and a sweeper rebuilds the queue from the database. Losing Redis costs a delay, not a message."
+
+**Tests.** `tests/integration/queue.test.ts` covers: a stored message whose job was lost is re-queued and handled once; a finished message is not processed again when its job is re-added; a message left in `processing` by a dead worker is handed back.
+
+## Part 10 — Other changes in this round
+
+- **General API rate limit.** `/api` allows 600 requests per 15 minutes per IP (`express-rate-limit`). Login keeps its own stricter limit of 5 failed attempts per 15 minutes.
+- **Gemini model defaults** are now `gemini-3.5-flash-lite` (primary) and `gemini-3.6-flash` (fallback), the models verified in this project. `gemini-2.5-flash` is no longer the default, because Google restricts it for newer accounts.
+- **Repository cleanup.** Removed a real customer bill (`bills_doc.pdf`) from the repository, and removed `frontend/CLAUDE.md` and `frontend/AGENTS.md`, which are generated scaffolding. The file remains in the Git history of earlier commits. Rewriting that history is a separate decision.

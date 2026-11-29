@@ -6,6 +6,7 @@ import { createApp } from '../../src/app';
 import { config } from '../../src/config';
 import { generateKhataPdf, generatePricingPdf } from '../../src/services/pdf.service';
 import { fileStore } from '../../src/services/file-store';
+import * as inbox from '../../src/services/inbox';
 import type { IncomingMessageJob } from '../../src/workers/handlers';
 import { ORG, OWNER, STRANGER, pool, resetDb, seedPrice } from '../helpers/db';
 
@@ -77,12 +78,19 @@ describe('webhook security', () => {
   });
 
   it('processes a Twilio retry (same MessageSid) only once', async () => {
-    const { jobs, post } = setup();
+    // Same rule the real queue uses: the message is stored once in Postgres, and only the first store is queued
+    const jobs: IncomingMessageJob[] = [];
+    const app = createApp({
+      enqueue: async (j) => {
+        if (await inbox.store(j)) jobs.push(j);
+      },
+    });
     const params = twilioParams();
-    await post(params);
-    await post(params);
-    await post(params);
+    for (let i = 0; i < 3; i++) {
+      await request(app).post(WEBHOOK).type('form').set('X-Twilio-Signature', sign(params)).send(params).expect(200);
+    }
     expect(jobs).toHaveLength(1);
+    expect(await pool.query('SELECT COUNT(*)::int AS n FROM inbound_messages')).toMatchObject({ rows: [{ n: 1 }] });
   });
 
   it('never queues media from a non-Twilio URL (SSRF)', async () => {

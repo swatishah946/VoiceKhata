@@ -42,8 +42,8 @@ describe('Gemini extraction client', () => {
       .mockResolvedValueOnce(new Response('model not found', { status: 404 }))
       .mockResolvedValueOnce(geminiReply({ intent: 'GET_PDF' }));
     expect(await extractFromText('x', fetchMock as any)).toEqual({ intent: 'GET_PDF' });
-    expect(fetchMock.mock.calls[0][0]).toContain('gemini-3.5-flash');
-    expect(fetchMock.mock.calls[1][0]).toContain('gemini-2.5-flash');
+    expect(fetchMock.mock.calls[0][0]).toContain('gemini-3.5-flash-lite');
+    expect(fetchMock.mock.calls[1][0]).toContain('gemini-3.6-flash');
   });
 
   it('reports invalid JSON as a non-retryable error', async () => {
