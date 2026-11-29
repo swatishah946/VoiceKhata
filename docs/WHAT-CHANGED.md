@@ -276,4 +276,4 @@ CI fails if coverage drops below the thresholds. Current: backend ~97% lines, fr
 
 - **General API rate limit.** `/api` allows 600 requests per 15 minutes per IP (`express-rate-limit`). Login keeps its own stricter limit of 5 failed attempts per 15 minutes.
 - **Gemini model defaults** are now `gemini-3.5-flash-lite` (primary) and `gemini-3.6-flash` (fallback), the models verified in this project. `gemini-2.5-flash` is no longer the default, because Google restricts it for newer accounts.
-- **Repository cleanup.** Removed a real customer bill (`bills_doc.pdf`) from the repository, and removed `frontend/CLAUDE.md` and `frontend/AGENTS.md`, which are generated scaffolding. The file remains in the Git history of earlier commits. Rewriting that history is a separate decision.
+- **Repository cleanup.** Removed a real customer bill (`bills_doc.pdf`) from the repository, and removed two generated scaffolding files from `frontend/`. The file remains in the Git history of earlier commits. Rewriting that history is a separate decision.
